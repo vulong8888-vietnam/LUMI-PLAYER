@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Lumi Player</string>
+    <string name="widget_desc">Điều khiển nhạc: phát, tạm dừng, chuyển bài</string>
+    <string name="widget_prev">Bài trước</string>
+    <string name="widget_play">Phát hoặc tạm dừng</string>
+    <string name="widget_next">Bài sau</string>
+</resources>
