@@ -22,15 +22,17 @@ data class VideoItem(
 
     val quality: String
         get() {
-            // dùng cạnh ngắn để phân loại 1080p/720p cho cả video dọc
-            val h = minOf(width, height)
+            // theo cạnh dài để đúng với cả video dọc và phim tỉ lệ rộng (vd 3840x1608 vẫn là 4K)
+            val long = maxOf(width, height)
+            val short = minOf(width, height)
             return when {
-                h >= 2160 -> "4K"
-                h >= 1440 -> "2K"
-                h >= 1080 -> "1080p"
-                h >= 720 -> "720p"
-                h >= 480 -> "480p"
-                h > 0 -> "${h}p"
+                long >= 7680 -> "8K"
+                long >= 3840 -> "4K"
+                long >= 2560 -> "2K"
+                long >= 1920 -> "1080p"
+                long >= 1280 -> "720p"
+                long >= 854 -> "480p"
+                short > 0 -> "${short}p"
                 else -> ""
             }
         }

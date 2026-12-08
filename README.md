@@ -45,6 +45,7 @@ cẩn thận: mất nó thì không cập nhật được app đã cài.
 **Video**
 - Phát MP4, MKV, MOV, AVI, WebM, 3GP, MPEG-TS, MPEG-PS, FLV, OGV, HLS (.m3u8), DASH, và link http/https.
 - Cử chỉ: chạm đúp trái/phải tua 10 giây, vuốt dọc bên trái chỉnh độ sáng, bên phải chỉnh âm lượng, vuốt ngang để tua, giữ ngón tay để tua nhanh 2x.
+- **Video 4K**: phát 4K (và 8K nếu máy giải mã được) bằng bộ giải mã phần cứng của điện thoại; HDR10, Dolby Vision hiển thị đúng màu trên màn hình HDR. Nhãn 4K/2K hiện cạnh tên video và trong danh sách. Phát trực tuyến không bị giới hạn theo độ phân giải màn hình; mở "Âm thanh và phụ đề" để xem thông tin luồng (độ phân giải, codec, fps) và chọn chất lượng thủ công. Nếu máy không giải mã nổi, app báo rõ lý do. Khi thu phóng, hình ảnh tạm chuyển sang TextureView nên HDR có thể kém chính xác hơn trong lúc zoom.
 - **Thu phóng**: chụm hoặc mở hai ngón để thu nhỏ/phóng to video (50% đến 500%, zoom quanh điểm giữa hai ngón), kéo bằng hai ngón khi đã phóng to. Có nút chữ hiển thị mức phóng ở hàng công cụ, chạm để đổi nhanh 100%, 150%, 200%, 300%. Mức phóng tự về 100% khi sang video khác.
 - Tốc độ phát 0.25x đến 3x, chọn luồng âm thanh, bật/tắt phụ đề, nạp phụ đề ngoài (SRT, VTT, ASS/SSA, TTML).
 - Khóa màn hình điều khiển, đổi tỉ lệ (vừa khung / cắt đầy / kéo giãn), xoay màn hình, lặp video.

@@ -75,6 +75,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -145,6 +146,8 @@ fun VideoPlayerScreen(
     var hasNext by remember { mutableStateOf(player.hasNextMediaItem()) }
     var hasPrev by remember { mutableStateOf(player.hasPreviousMediaItem()) }
     var speed by remember { mutableFloatStateOf(1f) }
+    var videoW by remember { mutableIntStateOf(player.videoSize.width) }
+    var videoH by remember { mutableIntStateOf(player.videoSize.height) }
     var resizeMode by rememberSaveable { mutableIntStateOf(AspectRatioFrameLayout.RESIZE_MODE_FIT) }
     var locked by remember { mutableStateOf(false) }
     var unlockVisible by remember { mutableStateOf(false) }
@@ -194,6 +197,8 @@ fun VideoPlayerScreen(
                 repeatOne = p.repeatMode == Player.REPEAT_MODE_ONE
                 hasNext = p.hasNextMediaItem()
                 hasPrev = p.hasPreviousMediaItem()
+                videoW = p.videoSize.width
+                videoH = p.videoSize.height
                 if (events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)) {
                     zoom = 1f
                     pan = Offset.Zero
@@ -256,22 +261,28 @@ fun VideoPlayerScreen(
             .fillMaxSize()
             .background(Color.Black)
     ) {
-        AndroidView(
-            modifier = Modifier
-                .fillMaxSize()
-                .onSizeChanged { viewSize = it }
-                .graphicsLayer {
-                    scaleX = zoom
-                    scaleY = zoom
-                    translationX = pan.x
-                    translationY = pan.y
+        // SurfaceView cho HDR/4K đúng màu; chỉ chuyển sang TextureView khi đang thu phóng
+        val useTexture = zoom != 1f
+        key(useTexture) {
+            AndroidView(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .onSizeChanged { viewSize = it }
+                    .graphicsLayer {
+                        scaleX = zoom
+                        scaleY = zoom
+                        translationX = pan.x
+                        translationY = pan.y
+                    },
+                factory = { c ->
+                    val layout = if (useTexture) R.layout.view_player_texture else R.layout.view_player_surface
+                    (LayoutInflater.from(c).inflate(layout, null, false) as PlayerView)
+                        .also { pv -> pv.player = player }
                 },
-            factory = { c ->
-                (LayoutInflater.from(c).inflate(R.layout.view_player_texture, null, false) as PlayerView)
-                    .also { pv -> pv.player = player }
-            },
-            update = { pv -> pv.resizeMode = resizeMode }
-        )
+                update = { pv -> pv.resizeMode = resizeMode },
+                onRelease = { pv -> pv.player = null }
+            )
+        }
 
         // Lớp cử chỉ: chạm, chạm đúp, giữ để tua nhanh 2x, vuốt để chỉnh sáng/âm lượng/tua
         if (!inPip) {
@@ -336,6 +347,8 @@ fun VideoPlayerScreen(
                                 }
                             } while (event.changes.any { it.pressed })
                             multiTouch = false
+                            // Gần 100% thì tự về đúng 100% (và quay lại SurfaceView)
+                            if (abs(zoom - 1f) < 0.04f) resetZoom()
                         }
                     }
                     .pointerInput(locked) {
@@ -503,8 +516,21 @@ fun VideoPlayerScreen(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.titleSmall,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1f, fill = false)
                     )
+                    resolutionBadge(videoW, videoH)?.let { badge ->
+                        Spacer(Modifier.width(6.dp))
+                        Surface(shape = RoundedCornerShape(6.dp), color = Color(0x55FFFFFF)) {
+                            Text(
+                                badge,
+                                color = Color.White,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                    Spacer(Modifier.weight(1f))
                     ToolButton(Icons.Rounded.Subtitles, "Âm thanh và phụ đề") {
                         showTracks = true
                         interaction++
@@ -698,6 +724,41 @@ fun VideoPlayerScreen(
     }
 }
 
+/** Nhãn nhỏ cạnh tên video khi độ phân giải từ 2K trở lên. */
+private fun resolutionBadge(w: Int, h: Int): String? {
+    val long = max(w, h)
+    return when {
+        long >= 7680 -> "8K"
+        long >= 3840 -> "4K"
+        long >= 2560 -> "2K"
+        else -> null
+    }
+}
+
+private fun codecName(mime: String?): String = when {
+    mime == null -> ""
+    mime.contains("hevc", true) || mime.contains("h265", true) -> "HEVC"
+    mime.contains("avc", true) || mime.contains("h264", true) -> "H.264"
+    mime.contains("av01", true) || mime.contains("av1", true) -> "AV1"
+    mime.contains("vp9", true) -> "VP9"
+    mime.contains("vp8", true) -> "VP8"
+    mime.contains("dolby-vision", true) -> "Dolby Vision"
+    mime.contains("mp4v", true) -> "MPEG-4"
+    mime.contains("mjpeg", true) -> "MJPEG"
+    else -> mime.substringAfter('/').uppercase()
+}
+
+private fun videoLabel(f: Format): String {
+    val parts = ArrayList<String>()
+    if (f.width > 0 && f.height > 0) parts.add("${f.width}×${f.height}")
+    resolutionBadge(f.width, f.height)?.let { parts.add(it) }
+    val codec = codecName(f.sampleMimeType)
+    if (codec.isNotBlank()) parts.add(codec)
+    if (f.frameRate > 0f) parts.add("${f.frameRate.roundToInt()} fps")
+    if (f.bitrate > 0) parts.add(String.format(Locale.US, "%.1f Mbps", f.bitrate / 1_000_000f))
+    return if (parts.isEmpty()) "Luồng video" else parts.joinToString(" · ")
+}
+
 private fun speedLabel(v: Float): String =
     if (v == v.toInt().toFloat()) "${v.toInt()}x" else "${v}x"
 
@@ -840,6 +901,37 @@ private fun TracksDialog(
         title = { Text("Âm thanh và phụ đề") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
+                // Thông tin luồng video đang phát (xác nhận 4K, codec, tốc độ khung hình)
+                player.videoFormat?.let { f ->
+                    Text(
+                        "Đang phát: " + videoLabel(f),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                val videoTracks = tracks.groups
+                    .filter { it.type == C.TRACK_TYPE_VIDEO }
+                    .flatMap { g -> (0 until g.length).filter { g.isTrackSupported(it) }.map { g to it } }
+                if (videoTracks.size > 1) {
+                    val forced = player.trackSelectionParameters.overrides.values
+                        .any { it.type == C.TRACK_TYPE_VIDEO }
+                    SectionLabel("Chất lượng video")
+                    TrackRow("Tự động", !forced) {
+                        player.trackSelectionParameters = player.trackSelectionParameters
+                            .buildUpon()
+                            .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
+                            .build()
+                    }
+                    videoTracks.sortedByDescending { (g, i) -> g.getTrackFormat(i).height }
+                        .forEach { (g, i) ->
+                            TrackRow(videoLabel(g.getTrackFormat(i)), forced && g.isTrackSelected(i)) {
+                                player.trackSelectionParameters = player.trackSelectionParameters
+                                    .buildUpon()
+                                    .setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, i))
+                                    .build()
+                            }
+                        }
+                }
                 SectionLabel("Âm thanh")
                 var anyAudio = false
                 audioGroups.forEach { g ->

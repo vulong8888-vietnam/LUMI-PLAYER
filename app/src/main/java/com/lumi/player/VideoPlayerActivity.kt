@@ -91,11 +91,17 @@ class VideoPlayerActivity : ComponentActivity() {
         }
 
         override fun onPlayerError(error: PlaybackException) {
-            android.widget.Toast.makeText(
-                this@VideoPlayerActivity,
-                "Không phát được video này (định dạng hoặc codec chưa hỗ trợ)",
-                android.widget.Toast.LENGTH_LONG
-            ).show()
+            val msg = when (error.errorCode) {
+                PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES,
+                PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
+                PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED ->
+                    "Điện thoại không giải mã được video này (độ phân giải 4K, HEVC hoặc 10-bit vượt khả năng máy)"
+                PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
+                PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED ->
+                    "Không đọc được định dạng tệp này"
+                else -> "Không phát được video này"
+            }
+            android.widget.Toast.makeText(this@VideoPlayerActivity, msg, android.widget.Toast.LENGTH_LONG).show()
         }
 
         override fun onVideoSizeChanged(videoSize: VideoSize) {
@@ -117,6 +123,8 @@ class VideoPlayerActivity : ComponentActivity() {
             window.attributes = lp
         }
         hideSystemBars()
+        // Bật chế độ màu HDR/gam màu rộng (nếu màn hình hỗ trợ) để video HDR 4K hiển thị đúng màu
+        if (Build.VERSION.SDK_INT >= 26) runCatching { window.colorMode = ActivityInfo.COLOR_MODE_HDR }
 
         // Đang nghe nhạc thì tạm dừng để xem video
         LumiApp.instance.music.pause()
@@ -154,7 +162,13 @@ class VideoPlayerActivity : ComponentActivity() {
             .setSeekBackIncrementMs(10_000)
             .setSeekForwardIncrementMs(10_000)
             .build()
-            .also { it.addListener(playerListener) }
+            .also { p ->
+                // Cho phép chọn 4K khi phát trực tuyến: mặc định ExoPlayer chặn ở độ phân giải của màn hình
+                p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
+                    .setViewportSize(Int.MAX_VALUE, Int.MAX_VALUE, /* viewportOrientationMayChange= */ true)
+                    .build()
+                p.addListener(playerListener)
+            }
     }
 
     private fun parseIntent(i: Intent?): PlayRequest? {

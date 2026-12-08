@@ -171,7 +171,7 @@ fun SettingsScreen() {
             confirmButton = { TextButton(onClick = { formatsDialog = false }) { Text("Đóng") } },
             text = {
                 Text(
-                    "Video: MP4, MKV, MOV, AVI, WebM, 3GP, MPEG-TS, MPEG-PS, FLV, OGV, HLS (.m3u8), DASH.\n\n" +
+                    "Video (cả 4K và HDR nếu máy hỗ trợ): MP4, MKV, MOV, AVI, WebM, 3GP, MPEG-TS, MPEG-PS, FLV, OGV, HLS (.m3u8), DASH.\n\n" +
                         "Âm thanh: MP3, AAC/M4A, FLAC, OGG, OPUS, WAV, AMR.\n\n" +
                         "Phụ đề ngoài: SRT, VTT, ASS/SSA, TTML.\n\n" +
                         "AVI phát được với video H.264, MPEG-4 (DivX/Xvid) và MJPEG; âm thanh AC3/DTS trong AVI có thể không có tiếng. Một số codec (HEVC, AV1...) phụ thuộc phần cứng của điện thoại."
