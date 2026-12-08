@@ -11,13 +11,20 @@ android {
         applicationId = "com.lumi.player"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
     }
 
     // Ký bản release khi CI cung cấp keystore qua biến môi trường (xem README)
     val keystorePath: String? = System.getenv("KEYSTORE_PATH")
     signingConfigs {
+        // Khóa debug cố định (không bí mật) để APK debug từ các lần build GitHub cài đè lên nhau được
+        getByName("debug") {
+            storeFile = file("debug.keystore")
+            storePassword = "lumi-debug"
+            keyAlias = "lumidebug"
+            keyPassword = "lumi-debug"
+        }
         if (!keystorePath.isNullOrBlank()) {
             create("release") {
                 storeFile = file(keystorePath)

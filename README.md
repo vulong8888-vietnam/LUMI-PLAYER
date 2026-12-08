@@ -21,6 +21,9 @@ Yêu cầu: Android 8.0 (API 26) trở lên.
 3. Chạy xong (khoảng 5 đến 10 phút lần đầu), mở lần chạy đó và tải **LumiPlayer-debug-apk** ở mục
    Artifacts. Giải nén ra file `.apk` rồi cài lên điện thoại (cho phép cài từ nguồn không xác định).
    APK debug đã ký bằng khóa debug nên cài được ngay.
+   APK debug dùng khóa cố định `app/debug.keystore` (không bí mật), nên các bản build về sau cài đè
+   lên nhau được mà không mất dữ liệu. Nếu máy đang có bản debug build trước khi có file này,
+   hãy gỡ bản cũ một lần rồi mới cài.
 4. Nếu build lỗi, mở bước màu đỏ trong lần chạy để xem lỗi, hoặc tải artifact `build-reports`.
 
 **APK release có ký riêng (tùy chọn)**: tạo keystore một lần trên máy bất kỳ có Java:
@@ -42,6 +45,7 @@ cẩn thận: mất nó thì không cập nhật được app đã cài.
 **Video**
 - Phát MP4, MKV, MOV, AVI, WebM, 3GP, MPEG-TS, MPEG-PS, FLV, OGV, HLS (.m3u8), DASH, và link http/https.
 - Cử chỉ: chạm đúp trái/phải tua 10 giây, vuốt dọc bên trái chỉnh độ sáng, bên phải chỉnh âm lượng, vuốt ngang để tua, giữ ngón tay để tua nhanh 2x.
+- **Thu phóng**: chụm hoặc mở hai ngón để thu nhỏ/phóng to video (50% đến 500%, zoom quanh điểm giữa hai ngón), kéo bằng hai ngón khi đã phóng to. Có nút chữ hiển thị mức phóng ở hàng công cụ, chạm để đổi nhanh 100%, 150%, 200%, 300%. Mức phóng tự về 100% khi sang video khác.
 - Tốc độ phát 0.25x đến 3x, chọn luồng âm thanh, bật/tắt phụ đề, nạp phụ đề ngoài (SRT, VTT, ASS/SSA, TTML).
 - Khóa màn hình điều khiển, đổi tỉ lệ (vừa khung / cắt đầy / kéo giãn), xoay màn hình, lặp video.
 - Hình trong hình (PiP), tự nhớ vị trí xem dở, mục "Xem tiếp" ở trang chủ.

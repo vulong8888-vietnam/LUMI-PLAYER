@@ -4,6 +4,7 @@ package com.lumi.player.ui
 
 import android.content.Context
 import android.media.AudioManager
+import android.view.LayoutInflater
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -11,9 +12,13 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -53,6 +58,7 @@ import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Subtitles
+import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -80,13 +86,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.C
@@ -98,6 +111,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import com.lumi.player.R
 import com.lumi.player.VideoPlayerActivity
 import com.lumi.player.data.cleanTitleForSearch
 import com.lumi.player.util.formatDuration
@@ -105,6 +119,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.max
 import kotlin.math.roundToInt
 
 private data class Indicator(val icon: ImageVector, val text: String, val fraction: Float?)
@@ -143,6 +158,23 @@ fun VideoPlayerScreen(
     var dragging by remember { mutableStateOf(false) }
     var dragPos by remember { mutableFloatStateOf(0f) }
 
+    // Thu phóng bằng hai ngón: 50% đến 500%, kéo bằng hai ngón khi đã phóng to
+    var zoom by remember { mutableFloatStateOf(1f) }
+    var pan by remember { mutableStateOf(Offset.Zero) }
+    var viewSize by remember { mutableStateOf(IntSize.Zero) }
+    var multiTouch by remember { mutableStateOf(false) }
+
+    fun clampPan(p: Offset, z: Float): Offset {
+        val maxX = max(0f, viewSize.width * (z - 1f) / 2f)
+        val maxY = max(0f, viewSize.height * (z - 1f) / 2f)
+        return Offset(p.x.coerceIn(-maxX, maxX), p.y.coerceIn(-maxY, maxY))
+    }
+
+    fun resetZoom() {
+        zoom = 1f
+        pan = Offset.Zero
+    }
+
     val audio = remember { ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
     val maxVol = remember { audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1) }
     var volume by remember { mutableFloatStateOf(audio.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat()) }
@@ -162,6 +194,10 @@ fun VideoPlayerScreen(
                 repeatOne = p.repeatMode == Player.REPEAT_MODE_ONE
                 hasNext = p.hasNextMediaItem()
                 hasPrev = p.hasPreviousMediaItem()
+                if (events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)) {
+                    zoom = 1f
+                    pan = Offset.Zero
+                }
             }
 
             override fun onTracksChanged(t: Tracks) {
@@ -185,6 +221,10 @@ fun VideoPlayerScreen(
             controlsVisible = false
         }
     }
+
+    // Xoay màn hình hoặc vào PiP: đặt lại vị trí kéo cho khớp kích thước mới
+    LaunchedEffect(viewSize) { pan = clampPan(pan, zoom) }
+    LaunchedEffect(inPip) { if (inPip) resetZoom() }
 
     LaunchedEffect(indicator) {
         if (indicator != null) {
@@ -217,13 +257,18 @@ fun VideoPlayerScreen(
             .background(Color.Black)
     ) {
         AndroidView(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .onSizeChanged { viewSize = it }
+                .graphicsLayer {
+                    scaleX = zoom
+                    scaleY = zoom
+                    translationX = pan.x
+                    translationY = pan.y
+                },
             factory = { c ->
-                PlayerView(c).also { pv ->
-                    pv.useController = false
-                    pv.player = player
-                    pv.setShutterBackgroundColor(android.graphics.Color.BLACK)
-                }
+                (LayoutInflater.from(c).inflate(R.layout.view_player_texture, null, false) as PlayerView)
+                    .also { pv -> pv.player = player }
             },
             update = { pv -> pv.resizeMode = resizeMode }
         )
@@ -248,8 +293,10 @@ fun VideoPlayerScreen(
                                 if (!locked) {
                                     val job = scope.launch {
                                         delay(500)
-                                        boosting = true
-                                        player.setPlaybackSpeed(2f)
+                                        if (!multiTouch) {
+                                            boosting = true
+                                            player.setPlaybackSpeed(2f)
+                                        }
                                     }
                                     tryAwaitRelease()
                                     job.cancel()
@@ -260,6 +307,36 @@ fun VideoPlayerScreen(
                                 }
                             }
                         )
+                    }
+                    .pointerInput(locked) {
+                        if (locked) return@pointerInput
+                        awaitEachGesture {
+                            awaitFirstDown(requireUnconsumed = false)
+                            do {
+                                val event = awaitPointerEvent()
+                                if (event.changes.count { it.pressed } >= 2) {
+                                    multiTouch = true
+                                    val zoomChange = event.calculateZoom()
+                                    val panChange = event.calculatePan()
+                                    if (zoomChange != 1f || panChange != Offset.Zero) {
+                                        val newZoom = (zoom * zoomChange).coerceIn(0.5f, 5f)
+                                        val s = newZoom / zoom
+                                        // Giữ điểm giữa hai ngón đứng yên khi phóng to/thu nhỏ
+                                        val c = event.calculateCentroid() -
+                                            Offset(size.width / 2f, size.height / 2f)
+                                        zoom = newZoom
+                                        pan = clampPan(c * (1f - s) + pan * s + panChange, newZoom)
+                                        indicator = Indicator(
+                                            Icons.Rounded.ZoomIn,
+                                            "${(newZoom * 100).roundToInt()}%",
+                                            null
+                                        )
+                                        event.changes.forEach { if (it.positionChanged()) it.consume() }
+                                    }
+                                }
+                            } while (event.changes.any { it.pressed })
+                            multiTouch = false
+                        }
                     }
                     .pointerInput(locked) {
                         if (locked) return@pointerInput
@@ -284,6 +361,10 @@ fun VideoPlayerScreen(
                                 mode = 0
                             },
                             onDrag = { change, drag ->
+                              if (multiTouch) {
+                                mode = 0
+                                seekPreview = null
+                              } else {
                                 totalX += drag.x
                                 totalY += drag.y
                                 if (mode == 0 && (abs(totalX) > 30f || abs(totalY) > 30f)) {
@@ -320,6 +401,7 @@ fun VideoPlayerScreen(
                                     }
                                 }
                                 if (mode != 0) change.consume()
+                              }
                             }
                         )
                     }
@@ -405,38 +487,39 @@ fun VideoPlayerScreen(
                         )
                     )
             ) {
-                // Thanh trên
+                // Thanh trên: quay lại, tên video, phụ đề/âm thanh, equalizer, hình trong hình
                 Row(
                     Modifier
                         .align(Alignment.TopCenter)
                         .fillMaxWidth()
                         .statusBarsPadding()
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                        .padding(horizontal = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    IconButton(onClick = { activity.finish() }) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Quay lại", tint = Color.White)
-                    }
+                    ToolButton(Icons.AutoMirrored.Rounded.ArrowBack, "Quay lại") { activity.finish() }
                     Text(
                         title,
                         color = Color.White,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.titleMedium,
+                        style = MaterialTheme.typography.titleSmall,
                         modifier = Modifier.weight(1f)
                     )
-                    IconButton(onClick = { showTracks = true; interaction++ }) {
-                        Icon(Icons.Rounded.Subtitles, "Âm thanh và phụ đề", tint = Color.White)
+                    ToolButton(Icons.Rounded.Subtitles, "Âm thanh và phụ đề") {
+                        showTracks = true
+                        interaction++
                     }
-                    IconButton(onClick = { activity.enterPip() }) {
-                        Icon(Icons.Rounded.PictureInPictureAlt, "Hình trong hình", tint = Color.White)
+                    ToolButton(Icons.Rounded.Equalizer, "Equalizer") {
+                        showEq = true
+                        interaction++
                     }
+                    ToolButton(Icons.Rounded.PictureInPictureAlt, "Hình trong hình") { activity.enterPip() }
                 }
 
-                // Giữa
+                // Giữa: điều khiển phát
                 Row(
                     Modifier.align(Alignment.Center),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     ControlIcon(Icons.Rounded.Replay10, true) { seekBy(-10_000); interaction++ }
@@ -447,7 +530,7 @@ fun VideoPlayerScreen(
                         shape = CircleShape,
                         color = Color(0x33FFFFFF),
                         modifier = Modifier
-                            .size(72.dp)
+                            .size(64.dp)
                             .clip(CircleShape)
                             .clickable {
                                 if (player.isPlaying) player.pause() else {
@@ -459,13 +542,13 @@ fun VideoPlayerScreen(
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             if (isBuffering) {
-                                CircularProgressIndicator(Modifier.size(34.dp), color = Color.White)
+                                CircularProgressIndicator(Modifier.size(30.dp), color = Color.White)
                             } else {
                                 Icon(
                                     if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                                     if (isPlaying) "Tạm dừng" else "Phát",
                                     tint = Color.White,
-                                    modifier = Modifier.size(44.dp)
+                                    modifier = Modifier.size(40.dp)
                                 )
                             }
                         }
@@ -476,19 +559,19 @@ fun VideoPlayerScreen(
                     ControlIcon(Icons.Rounded.Forward10, true) { seekBy(10_000); interaction++ }
                 }
 
-                // Thanh dưới
+                // Thanh dưới: thanh tua + một hàng công cụ biểu tượng (không cuộn ngang)
                 Column(
                     Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
                         .navigationBarsPadding()
-                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                        .padding(horizontal = 12.dp)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             formatDuration(if (dragging) dragPos.toLong() else position),
                             color = Color.White,
-                            style = MaterialTheme.typography.labelLarge
+                            style = MaterialTheme.typography.labelMedium
                         )
                         Slider(
                             value = if (dragging) dragPos else position.toFloat().coerceAtMost(maxOf(duration, 1L).toFloat()),
@@ -509,36 +592,38 @@ fun VideoPlayerScreen(
                             ),
                             modifier = Modifier
                                 .weight(1f)
-                                .padding(horizontal = 8.dp)
+                                .padding(horizontal = 6.dp)
                         )
                         Text(
                             formatDuration(duration),
                             color = Color.White,
-                            style = MaterialTheme.typography.labelLarge
+                            style = MaterialTheme.typography.labelMedium
                         )
                     }
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            .padding(bottom = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        PillButton(Icons.Rounded.Lock, "Khóa") {
+                        ToolButton(Icons.Rounded.Lock, "Khóa màn hình") {
                             locked = true
                             controlsVisible = false
                             unlockVisible = true
                         }
-                        PillButton(Icons.Rounded.Speed, speedLabel(speed)) {
+                        ToolChip(speedLabel(speed), "Tốc độ phát", active = speed != 1f) {
                             showSpeed = true
                             interaction++
                         }
-                        PillButton(
+                        ToolButton(
                             Icons.Rounded.AspectRatio,
                             when (resizeMode) {
-                                AspectRatioFrameLayout.RESIZE_MODE_ZOOM -> "Cắt đầy"
-                                AspectRatioFrameLayout.RESIZE_MODE_FILL -> "Kéo giãn"
-                                else -> "Vừa khung"
-                            }
+                                AspectRatioFrameLayout.RESIZE_MODE_ZOOM -> "Tỉ lệ: cắt đầy màn hình"
+                                AspectRatioFrameLayout.RESIZE_MODE_FILL -> "Tỉ lệ: kéo giãn"
+                                else -> "Tỉ lệ: vừa khung"
+                            },
+                            active = resizeMode != AspectRatioFrameLayout.RESIZE_MODE_FIT
                         ) {
                             resizeMode = when (resizeMode) {
                                 AspectRatioFrameLayout.RESIZE_MODE_FIT -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
@@ -547,17 +632,22 @@ fun VideoPlayerScreen(
                             }
                             interaction++
                         }
-                        PillButton(Icons.Rounded.Equalizer, "Equalizer") {
-                            showEq = true
+                        // Chạm để đổi mức phóng: 100% > 150% > 200% > 300% > 100%
+                        ToolChip("${(zoom * 100).roundToInt()}%", "Thu phóng", active = zoom != 1f) {
+                            val steps = listOf(1f, 1.5f, 2f, 3f)
+                            val next = steps.firstOrNull { it > zoom + 0.01f } ?: 1f
+                            zoom = next
+                            pan = clampPan(pan, next)
                             interaction++
                         }
-                        PillButton(Icons.Rounded.ScreenRotation, "Xoay") {
+                        ToolButton(Icons.Rounded.ScreenRotation, "Xoay màn hình") {
                             activity.toggleOrientation()
                             interaction++
                         }
-                        PillButton(
+                        ToolButton(
                             if (repeatOne) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
-                            if (repeatOne) "Lặp 1 video" else "Không lặp"
+                            if (repeatOne) "Đang lặp một video" else "Không lặp",
+                            active = repeatOne
                         ) {
                             player.repeatMode =
                                 if (repeatOne) Player.REPEAT_MODE_OFF else Player.REPEAT_MODE_ONE
@@ -613,32 +703,57 @@ private fun speedLabel(v: Float): String =
 
 @Composable
 private fun ControlIcon(icon: ImageVector, enabled: Boolean, onClick: () -> Unit) {
-    IconButton(onClick = onClick, enabled = enabled, modifier = Modifier.size(52.dp)) {
+    IconButton(onClick = onClick, enabled = enabled, modifier = Modifier.size(46.dp)) {
         Icon(
             icon, null,
             tint = if (enabled) Color.White else Color(0x55FFFFFF),
-            modifier = Modifier.size(32.dp)
+            modifier = Modifier.size(28.dp)
         )
     }
 }
 
+/** Nút công cụ chỉ có biểu tượng; sáng màu chủ đạo khi đang bật. */
 @Composable
-private fun PillButton(icon: ImageVector, label: String, onClick: () -> Unit) {
-    Surface(
-        shape = RoundedCornerShape(50),
-        color = Color(0x33FFFFFF),
-        modifier = Modifier
-            .clip(RoundedCornerShape(50))
+private fun ToolButton(
+    icon: ImageVector,
+    description: String,
+    active: Boolean = false,
+    onClick: () -> Unit
+) {
+    IconButton(onClick = onClick, modifier = Modifier.size(42.dp)) {
+        Icon(
+            icon, description,
+            tint = if (active) MaterialTheme.colorScheme.primary else Color.White,
+            modifier = Modifier.size(22.dp)
+        )
+    }
+}
+
+/** Nút công cụ dạng chữ ngắn (tốc độ, mức phóng). */
+@Composable
+private fun ToolChip(
+    text: String,
+    description: String,
+    active: Boolean = false,
+    onClick: () -> Unit
+) {
+    Box(
+        Modifier
+            .height(32.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(Color(0x33FFFFFF))
             .clickable(onClick = onClick)
+            .semantics { contentDescription = description }
+            .padding(horizontal = 10.dp),
+        contentAlignment = Alignment.Center
     ) {
-        Row(
-            Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(icon, null, tint = Color.White, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(6.dp))
-            Text(label, color = Color.White, style = MaterialTheme.typography.labelLarge, maxLines = 1)
-        }
+        Text(
+            text,
+            color = if (active) MaterialTheme.colorScheme.primary else Color.White,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1
+        )
     }
 }
 

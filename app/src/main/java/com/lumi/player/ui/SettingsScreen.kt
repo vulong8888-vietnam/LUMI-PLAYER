@@ -94,7 +94,7 @@ fun SettingsScreen() {
 
         Group("Thông tin")
         SettingRow("Định dạng hỗ trợ", "MP4, MKV, MOV, AVI, WebM, 3GP, TS, FLV...") { formatsDialog = true }
-        SettingRow("Lumi Player", "Phiên bản 1.0") {}
+        SettingRow("Lumi Player", "Phiên bản 1.1") {}
     }
 
     if (eqSheet) EqualizerSheet(LumiApp.instance.musicFx) { eqSheet = false }
