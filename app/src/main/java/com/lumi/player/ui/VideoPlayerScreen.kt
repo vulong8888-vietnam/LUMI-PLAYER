@@ -129,7 +129,10 @@ private data class Indicator(val icon: ImageVector, val text: String, val fracti
 fun VideoPlayerScreen(
     player: ExoPlayer,
     activity: VideoPlayerActivity,
-    inPip: Boolean
+    inPip: Boolean,
+    errorText: String? = null,
+    onRetry: () -> Unit = {},
+    onDismissError: () -> Unit = {}
 ) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -424,6 +427,35 @@ fun VideoPlayerScreen(
         // Vòng xoay đang tải
         if (isBuffering && !inPip && !controlsVisible) {
             CircularProgressIndicator(Modifier.align(Alignment.Center), color = Color.White)
+        }
+
+        // Báo lỗi phát: hiện lý do và mã lỗi để dễ xử lý
+        if (errorText != null && !inPip) {
+            Column(
+                Modifier
+                    .align(Alignment.Center)
+                    .padding(24.dp)
+                    .background(Color(0xE6000000), RoundedCornerShape(16.dp))
+                    .padding(20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    "Không phát được video",
+                    color = Color.White,
+                    style = MaterialTheme.typography.titleMedium
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    errorText,
+                    color = Color(0xFFDDDDDD),
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = onRetry) { Text("Thử lại") }
+                    TextButton(onClick = { activity.finish() }) { Text("Đóng") }
+                }
+            }
         }
 
         // Chỉ báo sáng / âm lượng / tua

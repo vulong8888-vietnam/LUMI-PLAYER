@@ -26,6 +26,13 @@ Yêu cầu: Android 8.0 (API 26) trở lên.
    hãy gỡ bản cũ một lần rồi mới cài.
 4. Nếu build lỗi, mở bước màu đỏ trong lần chạy để xem lỗi, hoặc tải artifact `build-reports`.
 
+**Cài bản mới = cập nhật app (không mất dữ liệu)**: Android coi APK mới là bản cập nhật khi
+cùng tên gói (`com.lumi.player`), cùng khóa ký và mã phiên bản lớn hơn. Dự án đã lo cả ba điều đó:
+khóa debug cố định `app/debug.keystore`, và mã phiên bản tự tăng theo số lần chạy workflow
+(`100 + số lần chạy`, tên phiên bản dạng `1.1.<số lần chạy>`). Mở Cài đặt trong app để xem phiên bản đang cài.
+Lưu ý: luôn chọn **một loại APK** và dùng mãi. APK debug và APK release ký bằng hai khóa khác nhau nên
+không cài đè lên nhau được. Danh sách yêu thích, playlist, lịch sử và cài đặt được giữ nguyên khi cập nhật.
+
 **APK release có ký riêng (tùy chọn)**: tạo keystore một lần trên máy bất kỳ có Java:
 
 ```

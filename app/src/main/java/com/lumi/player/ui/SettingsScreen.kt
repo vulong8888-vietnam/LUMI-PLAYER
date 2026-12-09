@@ -20,6 +20,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lumi.player.LumiApp
@@ -34,6 +35,15 @@ fun SettingsScreen() {
     var eqSheet by remember { mutableStateOf(false) }
     var keyDialog by remember { mutableStateOf(false) }
     var langDialog by remember { mutableStateOf(false) }
+
+    val ctx = LocalContext.current
+    val versionText = remember {
+        runCatching {
+            val info = ctx.packageManager.getPackageInfo(ctx.packageName, 0)
+            @Suppress("DEPRECATION")
+            "Phiên bản ${info.versionName} (mã ${info.versionCode})"
+        }.getOrDefault("Phiên bản không rõ")
+    }
 
     val themeLabel = when (st.themeMode) {
         1 -> "Sáng"
@@ -94,7 +104,7 @@ fun SettingsScreen() {
 
         Group("Thông tin")
         SettingRow("Định dạng hỗ trợ", "MP4, MKV, MOV, AVI, WebM, 3GP, TS, FLV...") { formatsDialog = true }
-        SettingRow("Lumi Player", "Phiên bản 1.1") {}
+        SettingRow("Lumi Player", versionText) {}
     }
 
     if (eqSheet) EqualizerSheet(LumiApp.instance.musicFx) { eqSheet = false }

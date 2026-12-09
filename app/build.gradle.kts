@@ -11,8 +11,11 @@ android {
         applicationId = "com.lumi.player"
         minSdk = 26
         targetSdk = 34
-        versionCode = 2
-        versionName = "1.1"
+        // Mỗi lần GitHub Actions build, số lần chạy (run number) tăng lên nên versionCode luôn tăng.
+        // Nhờ vậy Android coi mỗi APK mới là bản cập nhật của bản đang cài (cùng applicationId, cùng khóa ký).
+        val buildNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0
+        versionCode = 100 + buildNumber
+        versionName = "1.1.$buildNumber"
     }
 
     // Ký bản release khi CI cung cấp keystore qua biến môi trường (xem README)

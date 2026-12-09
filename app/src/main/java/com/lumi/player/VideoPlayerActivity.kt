@@ -34,6 +34,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.extractor.DefaultExtractorsFactory
@@ -64,6 +65,51 @@ class VideoPlayerActivity : ComponentActivity() {
     private val pipState = mutableStateOf(false)
     private val handler = Handler(Looper.getMainLooper())
     private var lastUri: String? = null
+    private var audioDisabled = false
+    val errorText = mutableStateOf<String?>(null)
+
+    fun retryPlayback() {
+        errorText.value = null
+        player.prepare()
+        player.play()
+    }
+
+    private fun describeError(e: PlaybackException, fmt: androidx.media3.common.Format?): String {
+        val reason = when (e.errorCode) {
+            PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES ->
+                "Video vượt khả năng giải mã của điện thoại (độ phân giải, fps hoặc profile quá cao)."
+            PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
+            PlaybackException.ERROR_CODE_DECODER_QUERY_FAILED ->
+                "Không khởi tạo được bộ giải mã (codec) của máy."
+            PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED ->
+                "Điện thoại không có bộ giải mã cho codec này."
+            PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED ->
+                "Không nhận dạng được cấu trúc tệp."
+            PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED,
+            PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED ->
+                "Tệp bị lỗi hoặc tải chưa xong (thiếu phần đầu/cuối tệp)."
+            PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND ->
+                "Không tìm thấy tệp (đã bị xóa hoặc di chuyển)."
+            PlaybackException.ERROR_CODE_IO_NO_PERMISSION ->
+                "App không có quyền đọc tệp này."
+            else -> "Không phát được video."
+        }
+        val sb = StringBuilder(reason)
+        sb.append("\n\nMã lỗi: ").append(e.errorCodeName)
+        if (fmt != null) {
+            sb.append("\nCodec: ").append(fmt.sampleMimeType ?: "?")
+            fmt.codecs?.let { sb.append(" (").append(it).append(")") }
+            if (fmt.width > 0) sb.append("\nKích thước: ${fmt.width}x${fmt.height}")
+        }
+        var c: Throwable? = e.cause
+        var depth = 0
+        while (c != null && depth < 3) {
+            sb.append("\n").append(c.javaClass.simpleName)
+            c.message?.takeIf { it.isNotBlank() }?.let { sb.append(": ").append(it.take(160)) }
+            c = c.cause; depth++
+        }
+        return sb.toString()
+    }
 
     private val saveRunnable = object : Runnable {
         override fun run() {
@@ -83,6 +129,7 @@ class VideoPlayerActivity : ComponentActivity() {
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
+            if (playbackState == Player.STATE_READY) errorText.value = null
             if (playbackState == Player.STATE_ENDED) lastUri?.let { store.clearProgress(it) }
         }
 
@@ -91,17 +138,23 @@ class VideoPlayerActivity : ComponentActivity() {
         }
 
         override fun onPlayerError(error: PlaybackException) {
-            val msg = when (error.errorCode) {
-                PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES,
-                PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
-                PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED ->
-                    "Điện thoại không giải mã được video này (độ phân giải 4K, HEVC hoặc 10-bit vượt khả năng máy)"
-                PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
-                PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED ->
-                    "Không đọc được định dạng tệp này"
-                else -> "Không phát được video này"
+            val ex = error as? ExoPlaybackException
+            val fmt = if (ex != null && ex.type == ExoPlaybackException.TYPE_RENDERER) ex.rendererFormat else null
+            // Lỗi do codec âm thanh (AC3/DTS/EAC3...): bỏ tiếng và vẫn phát hình
+            if (fmt != null && MimeTypes.isAudio(fmt.sampleMimeType) && !audioDisabled) {
+                audioDisabled = true
+                player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                    .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true).build()
+                player.prepare()
+                player.play()
+                android.widget.Toast.makeText(
+                    this@VideoPlayerActivity,
+                    "Máy không giải mã được âm thanh (${fmt.sampleMimeType}), đang phát không tiếng",
+                    android.widget.Toast.LENGTH_LONG
+                ).show()
+                return
             }
-            android.widget.Toast.makeText(this@VideoPlayerActivity, msg, android.widget.Toast.LENGTH_LONG).show()
+            errorText.value = describeError(error, fmt)
         }
 
         override fun onVideoSizeChanged(videoSize: VideoSize) {
@@ -139,7 +192,10 @@ class VideoPlayerActivity : ComponentActivity() {
                 VideoPlayerScreen(
                     player = player,
                     activity = this@VideoPlayerActivity,
-                    inPip = pipState.value
+                    inPip = pipState.value,
+                    errorText = errorText.value,
+                    onRetry = { retryPlayback() },
+                    onDismissError = { errorText.value = null }
                 )
             }
         }
