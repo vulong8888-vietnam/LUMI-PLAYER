@@ -453,6 +453,7 @@ fun VideoPlayerScreen(
                 Spacer(Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton(onClick = onRetry) { Text("Thử lại") }
+                    TextButton(onClick = { activity.openWithOtherApp() }) { Text("Mở bằng app khác") }
                     TextButton(onClick = { activity.finish() }) { Text("Đóng") }
                 }
             }

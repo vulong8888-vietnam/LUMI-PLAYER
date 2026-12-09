@@ -74,6 +74,35 @@ class VideoPlayerActivity : ComponentActivity() {
         player.play()
     }
 
+    /** Đọc 48 byte đầu của tệp đang phát để biết tệp thật sự là định dạng gì. */
+    private fun readHeader(): String {
+        val uri = player.currentMediaItem?.localConfiguration?.uri ?: return "?"
+        return try {
+            contentResolver.openInputStream(uri)?.use { ins ->
+                val buf = ByteArray(48)
+                val n = ins.read(buf).coerceAtLeast(0)
+                val txt = String(CharArray(n) { i ->
+                    val b = buf[i].toInt() and 0xFF
+                    if (b in 32..126) b.toChar() else '.'
+                })
+                val hex = (0 until minOf(n, 24)).joinToString(" ") { "%02X".format(buf[it]) }
+                "$txt\n$hex"
+            } ?: "không mở được"
+        } catch (t: Throwable) {
+            "lỗi đọc: ${t.javaClass.simpleName}"
+        }
+    }
+
+    fun openWithOtherApp() {
+        val uri = player.currentMediaItem?.localConfiguration?.uri ?: return
+        try {
+            val i = Intent(Intent.ACTION_VIEW).setDataAndType(uri, "video/*")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            startActivity(Intent.createChooser(i, "Mở bằng"))
+        } catch (_: Throwable) {
+        }
+    }
+
     private fun describeError(e: PlaybackException, fmt: androidx.media3.common.Format?): String {
         val reason = when (e.errorCode) {
             PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES ->
@@ -101,11 +130,14 @@ class VideoPlayerActivity : ComponentActivity() {
             fmt.codecs?.let { sb.append(" (").append(it).append(")") }
             if (fmt.width > 0) sb.append("\nKích thước: ${fmt.width}x${fmt.height}")
         }
+        if (e.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED) {
+            sb.append("\n\nĐầu tệp: ").append(readHeader())
+        }
         var c: Throwable? = e.cause
         var depth = 0
         while (c != null && depth < 3) {
             sb.append("\n").append(c.javaClass.simpleName)
-            c.message?.takeIf { it.isNotBlank() }?.let { sb.append(": ").append(it.take(160)) }
+            c.message?.takeIf { it.isNotBlank() }?.let { sb.append(": ").append(it.take(400)) }
             c = c.cause; depth++
         }
         return sb.toString()
