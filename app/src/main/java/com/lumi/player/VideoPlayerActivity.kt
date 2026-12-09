@@ -131,7 +131,11 @@ class VideoPlayerActivity : ComponentActivity() {
             if (fmt.width > 0) sb.append("\nKích thước: ${fmt.width}x${fmt.height}")
         }
         if (e.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED) {
-            sb.append("\n\nĐầu tệp: ").append(readHeader())
+            val h = readHeader()
+            if (h.startsWith("\u0000") || h.contains("Mac OS X")) {
+                sb.append("\n\nĐây là tệp rác do máy Mac tạo (tên bắt đầu bằng ._), không phải video. Hãy mở tệp cùng tên nhưng không có ._ ở đầu.")
+            }
+            sb.append("\n\nĐầu tệp: ").append(h)
         }
         var c: Throwable? = e.cause
         var depth = 0

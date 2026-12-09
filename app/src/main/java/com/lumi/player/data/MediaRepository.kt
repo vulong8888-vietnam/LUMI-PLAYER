@@ -49,6 +49,8 @@ class MediaRepository(private val ctx: Context) {
                 while (c.moveToNext()) {
                     val id = c.getLong(iId)
                     val name = c.getString(iName) ?: continue
+                    // Bỏ tệp rác "._abc.mp4" (AppleDouble) do máy Mac tạo khi chép video, không phải video thật
+                    if (name.startsWith("._")) continue
                     result.add(
                         VideoItem(
                             id = id,
